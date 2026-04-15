@@ -1,0 +1,13 @@
+# One-shot boot of Linux 6.18 from TF/SD:
+setenv root 'rootfstype=ext4 rootwait rw root=/dev/mmcblk2p7'
+setenv mtdparts 'blkdevparts=mmcblk2:8192K(BOOT),512K(MISC),128K(ENV),70656K(ROOTFS),40960K(SYSTEM),15240K(CFG),3145728K(DATA);mmcblk2boot0:1M(fip),1M(fip_bak)'
+setenv uImage_addr ${update_addr}
+run sdboot
+
+# Persist Linux 6.18 as the default boot path while keeping the vendor 5.10
+# fallback chain intact. Do not overwrite the global root/mtdparts env values,
+# because emmcboot still depends on the vendor mmc numbering.
+setenv sdboot 'setenv bootargs rootfstype=ext4 rootwait rw root=/dev/mmcblk2p7 blkdevparts=mmcblk2:8192K(BOOT),512K(MISC),128K(ENV),70656K(ROOTFS),40960K(SYSTEM),15240K(CFG),3145728K(DATA);mmcblk2boot0:1M(fip),1M(fip_bak) console=$consoledev,$baudrate $othbootargs; echo Boot from SD with ramboot.itb; mmc dev 1 && fatload mmc 1 ${update_addr} ramboot.itb; if test $? -eq 0; then bootm ${update_addr}#config-cv1812h_wevb_0007a_emmc_huashan; fi;'
+setenv bootcmd 'run sdboot || cvi_update || run norboot || run nandboot || run emmcboot'
+saveenv
+boot

@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Copyright (C) 2023 Inochi Amaoto <inochiama@outlook.com>
+ */
+
+/dts-v1/;
+
+#include "cv1812h.dtsi"
+
+/ {
+	model = "Huashan Pi";
+	compatible = "sophgo,huashan-pi", "sophgo,cv1812h";
+
+	aliases {
+		gpio0 = &gpio0;
+		gpio1 = &gpio1;
+		gpio2 = &gpio2;
+		gpio3 = &gpio3;
+		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+		serial3 = &uart3;
+		serial4 = &uart4;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ion_reserved: ion@8be00000 {
+			compatible = "ion-region";
+			reg = <0x8be00000 0x04000000>;
+		};
+
+		coprocessor_rtos: region@8fe00000 {
+			reg = <0x8fe00000 0x200000>;
+			no-map;
+		};
+	};
+
+	fast_image {
+		compatible = "cvitek,rtos_image";
+		reg-names = "rtos_region";
+		reg = <0x8fe00000 0x200000>;
+		ion-size = <0x01600000>;
+		status = "okay";
+	};
+
+	cvitek-ion {
+		compatible = "cvitek,cvitek-ion";
+		status = "okay";
+
+		heap_carveout@0 {
+			compatible = "cvitek,carveout";
+			memory-region = <&ion_reserved>;
+		};
+	};
+
+	i2s_mclk: i2s-mclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-output-names = "i2s_mclk";
+		clock-frequency = <24576000>;
+	};
+
+	a24k_clk: audio-44k1-pll {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-output-names = "clk_a24k";
+		clock-frequency = <112896000>;
+	};
+
+	watchdog0: watchdog@3010000 {
+		compatible = "sophgo,cv1812h-wdt", "snps,dw-wdt";
+		reg = <0x03010000 0x1000>;
+		clocks = <&clk CLK_APB_WDT>;
+		clock-names = "tclk";
+		resets = <&rst RST_WDT>;
+		status = "okay";
+	};
+
+	tpu@c100000 {
+		compatible = "cvitek,tpu";
+		reg-names = "tdma", "tiu";
+		reg = <0x0c100000 0x1000>,
+		      <0x0c101000 0x1000>;
+		clocks = <&clk CLK_TPU>, <&clk CLK_TPU_FAB>;
+		clock-names = "clk_tpu_axi", "clk_tpu_fab";
+		resets = <&rst RST_TDMA>, <&rst RST_TPU>, <&rst RST_TPUSYS>;
+		reset-names = "res_tdma", "res_tpu", "res_tpusys";
+		interrupt-parent = <&plic>;
+		interrupts = <75 IRQ_TYPE_LEVEL_HIGH>,
+			     <76 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "tiu_irq", "tdma_irq";
+		status = "okay";
+	};
+
+	i2s_subsys: i2s-subsys@4108000 {
+		compatible = "cvitek,i2s_tdm_subsys";
+		reg = <0x04108000 0x100>;
+		clocks = <&clk CLK_A0PLL>, <&a24k_clk>,
+			 <&clk CLK_SDMA_AUD0>, <&clk CLK_SDMA_AUD1>,
+			 <&clk CLK_SDMA_AUD2>, <&clk CLK_SDMA_AUD3>;
+		clock-names = "clk_a0pll", "clk_a24k",
+			      "clk_sdma_aud0", "clk_sdma_aud1",
+			      "clk_sdma_aud2", "clk_sdma_aud3";
+		master_base = <0x04110000>;
+		default-freq = <24576000>;
+		status = "okay";
+	};
+
+	i2s0: i2s@4100000 {
+		compatible = "cvitek,cv1835-i2s";
+		reg = <0x04100000 0x2000>;
+		interrupt-parent = <&plic>;
+		interrupts = <SOC_PERIPHERAL_IRQ(24) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clk CLK_SDMA_AUD0>;
+		clock-names = "clk_sdma_aud0";
+		dev-id = <0>;
+		#sound-dai-cells = <0>;
+		dmas = <&dmac 0>;
+		dma-names = "rx";
+		capability = "rx";
+		mclk_out = "false";
+		status = "okay";
+	};
+
+	i2s3: i2s@4130000 {
+		compatible = "cvitek,cv1835-i2s";
+		reg = <0x04130000 0x2000>;
+		interrupt-parent = <&plic>;
+		interrupts = <SOC_PERIPHERAL_IRQ(27) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clk CLK_SDMA_AUD3>;
+		clock-names = "clk_sdma_aud3";
+		dev-id = <3>;
+		#sound-dai-cells = <0>;
+		dmas = <&dmac 7>;
+		dma-names = "tx";
+		capability = "tx";
+		mclk_out = "true";
+		status = "okay";
+	};
+
+	adc: adc@300a100 {
+		compatible = "cvitek,cv182xaadc";
+		reg = <0x0300a100 0x100>;
+		clocks = <&clk CLK_SDMA_AUD3>;
+		clock-names = "clk_sdma_aud3";
+		#sound-dai-cells = <0>;
+		clk_source = <0x04130000>;
+		status = "okay";
+	};
+
+	dac: dac@300a000 {
+		compatible = "cvitek,cv182xadac";
+		reg = <0x0300a000 0x100>;
+		clocks = <&clk CLK_SDMA_AUD3>;
+		clock-names = "clk_sdma_aud3";
+		#sound-dai-cells = <0>;
+		status = "okay";
+	};
+
+	simple_sound_adc: sound-adc-simple {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "cv182xa_adc_simple";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&simple_adc_codec>;
+		simple-audio-card,frame-master = <&simple_adc_codec>;
+		status = "okay";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s0>;
+		};
+
+		simple_adc_codec: simple-audio-card,codec {
+			sound-dai = <&adc>;
+		};
+	};
+
+	simple_sound_dac: sound-dac-simple {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "cv182xa_dac_simple";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&simple_dac_codec>;
+		simple-audio-card,frame-master = <&simple_dac_codec>;
+		status = "okay";
+
+		simple_dac_cpu: simple-audio-card,cpu {
+			sound-dai = <&i2s3>;
+		};
+
+		simple_dac_codec: simple-audio-card,codec {
+			sound-dai = <&dac>;
+		};
+	};
+
+	sound_adc {
+		compatible = "cvitek,cv182xa-adc";
+		cvi,model = "CV182XA";
+		cvi,card_name = "cv182xa_adc";
+		status = "disabled";
+	};
+
+	sound_dac {
+		compatible = "cvitek,cv182xa-dac";
+		cvi,model = "CV182XA";
+		cvi,card_name = "cv182xa_dac";
+		status = "disabled";
+	};
+};
+
+&osc {
+	clock-frequency = <25000000>;
+};
+
+&emmc {
+	status = "okay";
+	bus-width = <4>;
+	max-frequency = <200000000>;
+	mmc-ddr-1_8v;
+	mmc-ddr-3_3v;
+	mmc-hs200-1_8v;
+	no-sd;
+	no-sdio;
+	non-removable;
+};
+
+&gmac0 {
+	status = "okay";
+};
+
+&mdio {
+	status = "okay";
+};
+
+&sdhci0 {
+	status = "okay";
+	bus-width = <4>;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	disable-wp;
+};
+
+&sdhci1 {
+	status = "okay";
+	bus-width = <4>;
+	cap-sdio-irq;
+	max-frequency = <50000000>;
+	no-mmc;
+	no-sd;
+	disable-wp;
+	non-removable;
+};
+
+&dmac {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};

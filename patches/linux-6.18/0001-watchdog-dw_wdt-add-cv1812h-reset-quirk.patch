@@ -1,0 +1,123 @@
+diff --git a/drivers/watchdog/dw_wdt.c b/drivers/watchdog/dw_wdt.c
+index c3fbb6068..d6c656d5d 100644
+--- a/drivers/watchdog/dw_wdt.c
++++ b/drivers/watchdog/dw_wdt.c
+@@ -27,6 +27,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm.h>
+ #include <linux/reset.h>
++#include <linux/sizes.h>
+ #include <linux/watchdog.h>
+ 
+ #define WDOG_CONTROL_REG_OFFSET		    0x00
+@@ -53,6 +54,11 @@
+ #define DW_WDT_FIX_TOP(_idx)	(1U << (16 + _idx))
+ 
+ #define DW_WDT_DEFAULT_SECONDS	30
++#define CVITEK_TOP_BASE		0x03000000
++#define CVITEK_TOP_WDT_OFFSET	0x8
++#define CVITEK_TOP_WDT_ENABLE	BIT(8)
++#define CVITEK_RST_REG_BASE	0x03003000
++#define CVITEK_RST_REG_OFFSET	0x4
+ 
+ static const u32 dw_wdt_fix_tops[DW_WDT_NUM_TOPS] = {
+ 	DW_WDT_FIX_TOP(0), DW_WDT_FIX_TOP(1), DW_WDT_FIX_TOP(2),
+@@ -73,6 +79,10 @@ enum dw_wdt_rmod {
+ 	DW_WDT_RMOD_IRQ = 2
+ };
+ 
++struct dw_wdt_drv_data {
++	bool cvitek_top_quirk;
++};
++
+ struct dw_wdt_timeout {
+ 	u32 top_val;
+ 	unsigned int sec;
+@@ -95,10 +105,39 @@ struct dw_wdt {
+ #ifdef CONFIG_DEBUG_FS
+ 	struct dentry		*dbgfs_dir;
+ #endif
++
++	const struct dw_wdt_drv_data *drv_data;
+ };
+ 
+ #define to_dw_wdt(wdd)	container_of(wdd, struct dw_wdt, wdd)
+ 
++static int dw_wdt_cvitek_prepare_reset(struct dw_wdt *dw_wdt)
++{
++	void __iomem *top, *rst;
++	u32 val;
++
++	if (!dw_wdt->drv_data || !dw_wdt->drv_data->cvitek_top_quirk)
++		return 0;
++
++	top = ioremap(CVITEK_TOP_BASE, SZ_4K);
++	if (!top)
++		return -ENOMEM;
++
++	val = readl(top + CVITEK_TOP_WDT_OFFSET);
++	writel(val | CVITEK_TOP_WDT_ENABLE, top + CVITEK_TOP_WDT_OFFSET);
++	iounmap(top);
++
++	rst = ioremap(CVITEK_RST_REG_BASE, SZ_4K);
++	if (!rst)
++		return -ENOMEM;
++
++	writel(0xfffeffff, rst + CVITEK_RST_REG_OFFSET);
++	writel(0xffffffff, rst + CVITEK_RST_REG_OFFSET);
++	iounmap(rst);
++
++	return 0;
++}
++
+ static inline int dw_wdt_is_enabled(struct dw_wdt *dw_wdt)
+ {
+ 	return readl(dw_wdt->regs + WDOG_CONTROL_REG_OFFSET) &
+@@ -302,6 +341,7 @@ static int dw_wdt_restart(struct watchdog_device *wdd,
+ {
+ 	struct dw_wdt *dw_wdt = to_dw_wdt(wdd);
+ 
++	dw_wdt_cvitek_prepare_reset(dw_wdt);
+ 	writel(0, dw_wdt->regs + WDOG_TIMEOUT_RANGE_REG_OFFSET);
+ 	dw_wdt_update_mode(dw_wdt, DW_WDT_RMOD_RESET);
+ 	if (dw_wdt_is_enabled(dw_wdt))
+@@ -402,6 +442,13 @@ static int dw_wdt_resume(struct device *dev)
+ 		return err;
+ 	}
+ 
++	err = dw_wdt_cvitek_prepare_reset(dw_wdt);
++	if (err) {
++		clk_disable_unprepare(dw_wdt->pclk);
++		clk_disable_unprepare(dw_wdt->clk);
++		return err;
++	}
++
+ 	writel(dw_wdt->timeout, dw_wdt->regs + WDOG_TIMEOUT_RANGE_REG_OFFSET);
+ 	writel(dw_wdt->control, dw_wdt->regs + WDOG_CONTROL_REG_OFFSET);
+ 
+@@ -556,6 +603,12 @@ static int dw_wdt_drv_probe(struct platform_device *pdev)
+ 	if (!dw_wdt)
+ 		return -ENOMEM;
+ 
++	dw_wdt->drv_data = device_get_match_data(dev);
++	ret = dw_wdt_cvitek_prepare_reset(dw_wdt);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "failed to enable CV1812H watchdog reset path\n");
++
+ 	dw_wdt->regs = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(dw_wdt->regs))
+ 		return PTR_ERR(dw_wdt->regs);
+@@ -677,7 +730,12 @@ static void dw_wdt_drv_remove(struct platform_device *pdev)
+ }
+ 
+ #ifdef CONFIG_OF
++static const struct dw_wdt_drv_data dw_wdt_cv1812h_data = {
++	.cvitek_top_quirk = true,
++};
++
+ static const struct of_device_id dw_wdt_of_match[] = {
++	{ .compatible = "sophgo,cv1812h-wdt", .data = &dw_wdt_cv1812h_data },
+ 	{ .compatible = "snps,dw-wdt", },
+ 	{ /* sentinel */ }
+ };

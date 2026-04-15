@@ -1,0 +1,45 @@
+/dts-v1/;
+/ {
+    description = "Mainline Linux 6.18 for CV1812H Huashan Pi";
+    #address-cells = <1>;
+
+    images {
+        kernel-1 {
+            description = "Linux 6.18 mainline";
+            data = /incbin/("Image.gz");
+            type = "kernel";
+            arch = "riscv";
+            os = "linux";
+            compression = "gzip";
+            load = <0x80200000>;
+            entry = <0x80200000>;
+            hash-1 {
+                algo = "crc32";
+            };
+            hash-2 {
+                algo = "sha256";
+            };
+        };
+
+        fdt-cv1812h_wevb_0007a_emmc_huashan {
+            description = "mainline dtb - cv1812h-huashan-pi";
+            data = /incbin/("cv1812h-huashan-pi.dtb");
+            type = "flat_dt";
+            arch = "riscv";
+            compression = "none";
+            hash-1 {
+                algo = "sha256";
+            };
+        };
+    };
+
+    configurations {
+        default = "config-cv1812h_wevb_0007a_emmc_huashan";
+
+        config-cv1812h_wevb_0007a_emmc_huashan {
+            description = "Mainline Linux 6.18 for Huashan Pi";
+            kernel = "kernel-1";
+            fdt = "fdt-cv1812h_wevb_0007a_emmc_huashan";
+        };
+    };
+};
